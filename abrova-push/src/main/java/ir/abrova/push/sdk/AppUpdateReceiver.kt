@@ -3,10 +3,12 @@ package ir.abrova.push.sdk
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.pm.PackageInfoCompat
+import ir.abrova.push.sdk.internal.SavedConnection
 
 /**
  * Receives broadcast when the app is updated.
- * Triggers re-registration to refresh the device token.
+ * Starts the connection again and triggers re-registration to refresh the device token.
  */
 class AppUpdateReceiver : BroadcastReceiver() {
     companion object {
@@ -50,8 +52,8 @@ class AppUpdateReceiver : BroadcastReceiver() {
             .putString(KEY_LAST_VERSION, currentVersion)
             .apply()
 
-        // Try to restart the service if config exists
-        restartServiceIfPossible(context)
+        // The update stopped the app and its connection: start it again, the app need not be opened
+        SavedConnection.start(context)
     }
 
     private fun checkVersionChange(context: Context) {
@@ -70,30 +72,17 @@ class AppUpdateReceiver : BroadcastReceiver() {
                 .apply()
         }
 
-        // Try to restart service
-        restartServiceIfPossible(context)
+        SavedConnection.start(context)
     }
 
     private fun getAppVersion(context: Context): String {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            "${packageInfo.versionName}-${packageInfo.longVersionCode}"
+            // PackageInfo.longVersionCode needs Android 9: below it, every update of the app ended in a crash here
+            "${packageInfo.versionName}-${PackageInfoCompat.getLongVersionCode(packageInfo)}"
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get app version: ${e.message}")
             "unknown"
-        }
-    }
-
-    private fun restartServiceIfPossible(context: Context) {
-        // Check if we have saved config
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val apiKey = prefs.getString("apiKey", null)
-
-        if (apiKey != null) {
-            Log.d(TAG, "Config exists - service will be started by the app")
-            // The app will handle starting the service when it launches
-        } else {
-            Log.d(TAG, "No saved config - waiting for app to initialize")
         }
     }
 }

@@ -35,6 +35,7 @@ class BootReceiverTest {
             .putString("apiKey", "ab_live_test")
             .putString("device_id", "device-1")
             .putString("appId", "project-1")
+            .putString("pnHost", "pn.example")
             .apply { if (subscriptionId != null) putString("subscription_id", subscriptionId) }
             .commit()
     }

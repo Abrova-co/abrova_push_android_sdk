@@ -9,7 +9,7 @@ plugins {
 // Increment MINOR for new features
 // Increment PATCH for bug fixes
 // Increment BUILD for iterations/testing during development
-val sdkVersion = "0.1.25"
+val sdkVersion = "0.1.26"
 
 android {
     namespace = "ir.abrova.push.sdk"
@@ -107,7 +107,6 @@ dependencies {
 
     // AndroidX
     implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
     implementation("androidx.cardview:cardview:1.0.0")
 

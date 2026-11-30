@@ -61,6 +61,25 @@ class AbrovaPushService : Service() {
         }
 
 
+        /** Replaced in tests. */
+        internal var enterForeground: (Service, android.app.Notification) -> Unit = { service, notification ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+ (API 34): specialUse is the correct FGS type for a
+                // long-running push connection. Manifest declares specialUse +
+                // SPECIAL_USE_FGS_SUBTYPE reason Google Play reviews on submission.
+                service.startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                // Android <14: specialUse type doesn't exist on the OS, so the
+                // manifest attribute is ignored. Call startForeground with no type
+                // flag — passing a type here would fail the "subset" check.
+                service.startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+
         private const val PREFS_NAME = "abrova_push_prefs"
         private const val KEY_ACKED_MESSAGE_IDS = "acked_message_ids"
         private const val KEY_DISPLAYED_MESSAGE_IDS = "displayed_message_ids"
@@ -593,11 +612,16 @@ class AbrovaPushService : Service() {
         Log.d(TAG, "Existing socketManager: ${socketManager != null}")
         Log.d(TAG, "======================================")
 
+        // A new process that Android started for the service alone: nothing is in memory, the app has not run
+        if (Companion.config?.hasPushConfig() != true || Companion.appId == null || Companion.deviceId == null) {
+            ir.abrova.push.sdk.internal.SavedConnection.restore(this)
+        }
+
         val safeConfig = Companion.config
         val safeAppId = Companion.appId
         val safeDeviceId = Companion.deviceId
 
-        if (safeConfig == null || safeAppId == null || safeDeviceId == null) {
+        if (safeConfig == null || safeAppId == null || safeDeviceId == null || !safeConfig.hasPushConfig()) {
             Log.e(TAG, "Service started without configuration")
             stopSelf()
             return START_NOT_STICKY
@@ -606,21 +630,16 @@ class AbrovaPushService : Service() {
         // Start foreground
         notificationHelper = NotificationHelper(this, safeConfig)
         val notification = notificationHelper!!.createServiceNotification()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Android 14+ (API 34): specialUse is the correct FGS type for a
-            // long-running push connection. Manifest declares specialUse +
-            // SPECIAL_USE_FGS_SUBTYPE reason Google Play reviews on submission.
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            // Android <14: specialUse type doesn't exist on the OS, so the
-            // manifest attribute is ignored. Call startForeground with no type
-            // flag — passing a type here would fail the "subset" check.
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            enterForeground(this, notification)
+        } catch (e: IllegalStateException) {
+            // Android 12+ (ForegroundServiceStartNotAllowedException) may refuse a service that Android itself started
+            // again while the app is in the background. Never a crash: what waits arrives when the app is opened.
+            Log.w(TAG, "Foreground start refused: ${e.message}")
+            if (socketManager == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
 
         // Synchronized to prevent race conditions when onStartCommand is called

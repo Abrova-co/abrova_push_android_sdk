@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.26] - 2026-11-30
+### Fixed
+- Release apps with R8 (Android Gradle Plugin 8 and 9) never connected ("Error locating the logging class"): the SDK now
+  brings the rules it needs. Flutter apps and apps that also use Abrova Sync were not affected.
+- Release apps with Android Gradle Plugin 9 stopped at launch ("Failed to create an instance of class
+  androidx.work.impl.WorkDatabase"). The WorkManager dependency is gone; the SDK never used it.
+- When Android stopped the app's process, notifications waited until the app was opened. The connection now comes back
+  by itself with the process. (If Android 12 or newer refuses it, they still wait until the app is opened.)
+- After an update of the app, notifications waited until it was opened. The connection now starts again right after the
+  update.
+- On Android 8.1 and older, an update of the app ended in a crash in the background.
+- After `unregister()`, a restart of the phone no longer connects again.
+
 ## [0.1.25] - 2026-11-23
 ### Added
 - In-app messages whose trigger is "App open" or "Session start" now show by themselves, as in the computer SDK:

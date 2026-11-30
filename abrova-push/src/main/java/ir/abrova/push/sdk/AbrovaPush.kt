@@ -280,12 +280,14 @@ object AbrovaPush {
         }
     }
 
-    private fun savePNHost(context: Context, pnHost: String) {
+    private fun savePNHost(context: Context, pnHost: String, pnPort: Int, pnSecure: Boolean) {
         // Save PN Protocol host for boot recovery
         AbrovaPushExecutors.executeIO {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString("pnHost", pnHost)
+                .putInt("pnPort", pnPort)
+                .putBoolean("pnSecure", pnSecure)
                 .apply()
         }
     }
@@ -512,7 +514,7 @@ object AbrovaPush {
                     Log.d(TAG, "Updating PN config: host=${pnConfig.host}, port=${pnConfig.port}, secure=${pnConfig.secure}, hasToken=${pnConfig.token != null}")
                     cfg.updatePushConfig(pnConfig.host, pnConfig.port, pnConfig.secure, pnConfig.token)
                     // Save PN host and token for boot recovery
-                    savePNHost(ctx, pnConfig.host)
+                    savePNHost(ctx, pnConfig.host, pnConfig.port, pnConfig.secure)
                     pnConfig.token?.let { savePNToken(ctx, it) }
                 }
 
