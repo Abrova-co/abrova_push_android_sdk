@@ -244,6 +244,33 @@ class NotificationTagTest {
     }
 
     @Test
+    fun `with the app code stopped in a live process, a press is kept, once`() {
+        val received = mutableListOf<String>()
+        val callback = object : AbrovaPushCallbackAdapter() {
+            override fun onNotificationAction(message: AbrovaPushMessage, actionId: String) { received += message.messageId!! }
+        }
+        try {
+            AbrovaPush.setCallback(callback)
+            AbrovaPush.setActionCallbackActive(false)
+            press("m1")
+            assertEquals(emptyList<String>(), received)
+            val event = NotificationHelper.takeInitialAction(context)!!
+            assertEquals("m1", event.message.messageId)
+            assertEquals(mapOf("step" to "m1"), event.message.data)
+            assertNull(NotificationHelper.takeInitialAction(context))
+
+            // The app code runs again: the callback gets it, nothing is kept.
+            AbrovaPush.setCallback(callback)
+            press("m2")
+            assertEquals(listOf("m2"), received)
+            assertNull(NotificationHelper.takeInitialAction(context))
+        } finally {
+            AbrovaPush.setActionCallbackActive(true)
+            AbrovaPushService.callback = null
+        }
+    }
+
+    @Test
     fun `the fields survive a round trip and stay out of other messages`() {
         val m = message("a", at = 1_790_000_000_123, quiet = true)
         assertEquals(m, AbrovaPushMessage.fromMap(m.toMap()))

@@ -92,6 +92,7 @@ object AbrovaPush {
     private var apiClient: ApiClient? = null
     private var callback: AbrovaPushCallback? = null
     private var deviceId: String? = null
+    private var tapBeforeInit: Intent? = null
     private var subscriptionId: String? = null
     private var appId: String? = null
     private var currentUserId: String? = null
@@ -164,6 +165,8 @@ object AbrovaPush {
         // launched that activity was skipped then; handle it now so it is
         // stored for getInitialMessage() and reported as opened.
         pendingActivity?.let { handleNotificationIntent(it.intent) }
+        tapBeforeInit?.let { handleNotificationIntent(it) }
+        tapBeforeInit = null
 
         registerTapWatcher(context.applicationContext)
 
@@ -320,7 +323,23 @@ object AbrovaPush {
     fun setCallback(callback: AbrovaPushCallback) {
         this.callback = callback
         AbrovaPushService.callback = callback
+        actionCallbackActive = true
     }
+
+    @Volatile private var actionCallbackActive = true
+
+    /**
+     * For frameworks such as Flutter: pass false when the app code behind the callback has stopped while the process
+     * is still alive. A button press is then kept for [getInitialAction], as when the process was gone.
+     * [setCallback] makes it active again.
+     */
+    @JvmStatic
+    fun setActionCallbackActive(active: Boolean) {
+        actionCallbackActive = active
+    }
+
+    /** Who to tell about a button press now; null = nobody, keep it for getInitialAction(). */
+    internal fun actionCallback(): AbrovaPushCallback? = if (actionCallbackActive) AbrovaPushService.callback else null
 
     // ==================== Signed User Tokens ====================
 
@@ -738,9 +757,13 @@ object AbrovaPush {
      * safe; returns true if a tap was processed.
      */
     fun handleNotificationIntent(intent: Intent?): Boolean {
-        val ctx = context ?: return false
         if (intent == null) return false
         if (!intent.getBooleanExtra(NotificationHelper.EXTRA_ABROVA_NOTIFICATION_TAP, false)) {
+            return false
+        }
+        val ctx = context ?: run {
+            // Android had ended the process of an app still in recent apps: the tap comes before init(), which handles it.
+            tapBeforeInit = intent
             return false
         }
         // Consume so onNewIntent re-deliveries (config changes etc.) don't refire.

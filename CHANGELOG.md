@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `notificationTagSilent` it updates quietly. Pushes without a tag, `collapseKey` and `threadId` work as before.
 - `AbrovaPush.getInitialAction()`: the notification button that opened the app, with the notification's title, text,
   data and message id. Returned once; null when the app was not opened by a button. Call it after `init`.
+- `AbrovaPush.setActionCallbackActive()`, for frameworks such as Flutter: keeps a button press for `getInitialAction()`
+  while the app's code has stopped but its process is still alive.
+### Fixed
+- A tap on a notification was lost when Android had ended the process of an app that was still in recent apps. `init`
+  now stores it for `getInitialMessage()`.
 
 ## [0.1.26] - 2026-11-30
 ### Fixed
