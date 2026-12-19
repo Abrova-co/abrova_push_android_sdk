@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.27] - 2026-12-19
+### Added
+- `notificationTag`: a new notification replaces the visible one that has the same tag (text, image, buttons, data
+  and link) and alerts again. An older push that arrives late never replaces a newer one. With
+  `notificationTagSilent` it updates quietly. Pushes without a tag, `collapseKey` and `threadId` work as before.
+- `AbrovaPush.getInitialAction()`: the notification button that opened the app, with the notification's title, text,
+  data and message id. Returned once; null when the app was not opened by a button. Call it after `init`.
+
 ## [0.1.26] - 2026-11-30
 ### Fixed
 - Release apps with R8 (Android Gradle Plugin 8 and 9) never connected ("Error locating the logging class"): the SDK now

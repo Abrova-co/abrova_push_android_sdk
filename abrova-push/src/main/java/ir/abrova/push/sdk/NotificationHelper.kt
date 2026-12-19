@@ -45,7 +45,7 @@ class NotificationHelper(
         const val EXTRA_ABROVA_NOTIFICATION_TAP = "abrova_notification_tap"
         const val EXTRA_MESSAGE_JSON = "abrova_message_json"
         const val EXTRA_NOTIFICATION_ID = "abrova_notification_id"
-        /** Set for a conversation notification (shown with a tag). */
+        /** Set for a conversation or a notificationTag notification (shown with a tag). */
         const val EXTRA_NOTIFICATION_TAG = "abrova_notification_tag"
 
         /**
@@ -88,6 +88,37 @@ class NotificationHelper(
             AbrovaPushExecutors.executeIO {
                 val prefs = context.getSharedPreferences("abrova_push_prefs", Context.MODE_PRIVATE)
                 prefs.edit().remove("initial_message").apply()
+            }
+        }
+
+        private const val KEY_INITIAL_ACTION = "initial_action"
+        private const val KEY_INITIAL_ACTION_AT = "initial_action_at"
+        /** The app asks right after it opens. An older press was never asked for and no longer explains the launch. */
+        private const val INITIAL_ACTION_MAX_AGE_MS = 10 * 60 * 1000L
+
+        internal fun storeInitialAction(context: Context, actionId: String, messageJson: String) {
+            val json = com.google.gson.Gson().toJson(mapOf("actionId" to actionId, "message" to messageJson))
+            context.getSharedPreferences("abrova_push_prefs", Context.MODE_PRIVATE).edit()
+                .putString(KEY_INITIAL_ACTION, json)
+                .putLong(KEY_INITIAL_ACTION_AT, System.currentTimeMillis())
+                .apply()
+        }
+
+        /** The button press that opened the app, once. */
+        @Synchronized
+        internal fun takeInitialAction(context: Context): NotificationActionEvent? {
+            val prefs = context.getSharedPreferences("abrova_push_prefs", Context.MODE_PRIVATE)
+            val json = prefs.getString(KEY_INITIAL_ACTION, null) ?: return null
+            val age = System.currentTimeMillis() - prefs.getLong(KEY_INITIAL_ACTION_AT, 0L)
+            prefs.edit().remove(KEY_INITIAL_ACTION).remove(KEY_INITIAL_ACTION_AT).apply()
+            if (age !in 0..INITIAL_ACTION_MAX_AGE_MS) return null
+            return try {
+                val stored = org.json.JSONObject(json)
+                val message = AbrovaPushMessage.fromJson(stored.getString("message")) ?: return null
+                NotificationActionEvent(stored.getString("actionId"), message)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to read the initial action: ${e.message}")
+                null
             }
         }
 
@@ -205,16 +236,26 @@ class NotificationHelper(
             return
         }
 
+        // A tagged message replaces the visible one with its tag, unless a newer one is already there.
+        val tagged = message.notificationTag?.takeIf { it.isNotEmpty() }?.let { tag ->
+            TaggedNotifications.arrived(context, tag, message.notificationTagAt) ?: run {
+                Log.d(TAG, "Not shown: a newer notification with this tag was already shown")
+                return
+            }
+        }
+        fun show(bitmap: Bitmap?) {
+            if (tagged == null) showNotificationWithBitmap(message, title, body, bitmap)
+            else TaggedNotifications.show(context, tagged) { showNotificationWithBitmap(message, title, body, bitmap) }
+        }
+
         // Check if we need to download an image
         if (message.imageUrl != null) {
             CoroutineScope(Dispatchers.IO).launch {
                 val bitmap = downloadImage(message.imageUrl)
-                withContext(Dispatchers.Main) {
-                    showNotificationWithBitmap(message, title, body, bitmap)
-                }
+                withContext(Dispatchers.Main) { show(bitmap) }
             }
         } else {
-            showNotificationWithBitmap(message, title, body, null)
+            show(null)
         }
     }
 
@@ -228,8 +269,22 @@ class NotificationHelper(
     ) {
         val currentNotificationId = notificationId.getAndIncrement()
         // A conversation keeps one notification (tag + fixed id) that each new message updates.
-        val shownTag = conversation?.tag
-        val shownId = if (conversation != null) ConversationNotification.NOTIFICATION_ID else currentNotificationId
+        // So does a notificationTag: the new notification takes the place of the old one.
+        val replaceTag = message.notificationTag?.takeIf { it.isNotEmpty() && conversation == null }
+        val shownTag = conversation?.tag ?: replaceTag?.let { TaggedNotifications.shownTag(it) }
+        val shownId = when {
+            conversation != null -> ConversationNotification.NOTIFICATION_ID
+            replaceTag != null -> TaggedNotifications.NOTIFICATION_ID
+            else -> currentNotificationId
+        }
+        // A replacement must open its own content: its intents get an identity of their own, so a system intent left
+        // from an earlier notification is never reused. Request codes below zero are never used by other notifications.
+        val intentKey = replaceTag?.let { message.messageId ?: java.util.UUID.randomUUID().toString() }
+        fun requestCode(untagged: Int, slot: String): Int =
+            if (intentKey == null) untagged else "$intentKey/$slot".hashCode() or Int.MIN_VALUE
+        fun Intent.own(slot: String): Intent = apply {
+            if (intentKey != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) identifier = "$intentKey/$slot"
+        }
 
         // Check if this is an A/B test notification
         val abTestId = message.data?.get("abTestId")?.toString()
@@ -259,8 +314,8 @@ class NotificationHelper(
 
         val pendingIntent = PendingIntent.getActivity(
             context,
-            currentNotificationId,
-            launchIntent,
+            requestCode(currentNotificationId, "tap"),
+            launchIntent.own("tap"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -288,8 +343,8 @@ class NotificationHelper(
             builder.setDeleteIntent(
                 PendingIntent.getBroadcast(
                     context,
-                    currentNotificationId * 10 + 9,
-                    dismissIntent,
+                    requestCode(currentNotificationId * 10 + 9, "dismiss"),
+                    dismissIntent.own("dismiss"),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
@@ -323,6 +378,9 @@ class NotificationHelper(
         // Set group/thread for collapsing
         message.collapseKey?.let { builder.setGroup(it) }
         message.threadId?.let { builder.setGroup(it) }
+        // A tagged notification is one row of its own: a group of one, so neither the app's groups nor the group Android
+        // makes from an app's other notifications takes it in (a group's row shows a count, not the image).
+        if (replaceTag != null) builder.setGroup(shownTag)
 
         // Add action buttons (max 3)
         message.actions?.take(3)?.forEachIndexed { index, action ->
@@ -349,8 +407,8 @@ class NotificationHelper(
 
             val actionPendingIntent = PendingIntent.getActivity(
                 context,
-                currentNotificationId * 10 + index,
-                actionIntent,
+                requestCode(currentNotificationId * 10 + index, "action$index"),
+                actionIntent.own("action$index"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -396,6 +454,9 @@ class NotificationHelper(
                 }
             }
         }
+
+        // Every notification alerts, a replacement too; the sender can ask for a quiet one.
+        if (replaceTag != null && message.notificationTagSilent) builder.setSilent(true)
 
         try {
             NotificationManagerCompat.from(context).notify(shownTag, shownId, builder.build())

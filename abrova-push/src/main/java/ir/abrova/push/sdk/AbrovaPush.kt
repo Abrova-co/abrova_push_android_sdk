@@ -716,6 +716,15 @@ object AbrovaPush {
     }
 
     /**
+     * The notification button that opened the app, with its message; null when the app was not opened by a button.
+     * Returned once. While a callback is set, presses arrive in [AbrovaPushCallback.onNotificationAction] instead.
+     */
+    fun getInitialAction(): NotificationActionEvent? {
+        val ctx = context ?: return null
+        return NotificationHelper.takeInitialAction(ctx)
+    }
+
+    /**
      * Inspect an Activity intent for a notification tap and, if found, fire the
      * onNotificationTapped callback, track the A/B click, and (when no live
      * callback is registered yet) store it as the initial message.

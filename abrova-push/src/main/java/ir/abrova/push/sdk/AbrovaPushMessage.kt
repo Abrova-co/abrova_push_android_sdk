@@ -130,7 +130,19 @@ data class AbrovaPushMessage(
     val messageId: String? = null,
 
     @SerializedName("campaignId")
-    val campaignId: String? = null
+    val campaignId: String? = null,
+
+    /** A new notification replaces the visible one with the same tag. */
+    @SerializedName("notificationTag")
+    val notificationTag: String? = null,
+
+    /** With [notificationTag]: show it quietly (no sound, vibration or pop-up). */
+    @SerializedName("notificationTagSilent")
+    val notificationTagSilent: Boolean = false,
+
+    /** When the server sent a tagged message (ms): an older one never replaces a newer one. */
+    @SerializedName("notificationTagAt")
+    val notificationTagAt: Long? = null
 ) {
     companion object {
         private val gson = Gson()
@@ -189,7 +201,10 @@ data class AbrovaPushMessage(
                     localizations = localizations,
                     timezone = map["timezone"] as? String,
                     messageId = map["messageId"] as? String,
-                    campaignId = map["campaignId"] as? String
+                    campaignId = map["campaignId"] as? String,
+                    notificationTag = map["notificationTag"] as? String,
+                    notificationTagSilent = map["notificationTagSilent"] as? Boolean ?: false,
+                    notificationTagAt = (map["notificationTagAt"] as? Number)?.toLong()
                 )
             } catch (e: Exception) {
                 null
@@ -222,7 +237,10 @@ data class AbrovaPushMessage(
             "localizations" to localizations?.map { it.toMap() },
             "timezone" to timezone,
             "messageId" to messageId,
-            "campaignId" to campaignId
+            "campaignId" to campaignId,
+            "notificationTag" to notificationTag,
+            "notificationTagSilent" to (true.takeIf { notificationTagSilent }),
+            "notificationTagAt" to notificationTagAt
         ).filterValues { it != null }
     }
 
@@ -240,3 +258,11 @@ data class AbrovaPushMessage(
         return localizations?.find { it.locale == locale }?.body ?: body
     }
 }
+
+/** A press of a notification action button that opened the app (see [AbrovaPush.getInitialAction]). */
+data class NotificationActionEvent(
+    /** The pressed button's id. */
+    val actionId: String,
+    /** The message the button belongs to. */
+    val message: AbrovaPushMessage
+)

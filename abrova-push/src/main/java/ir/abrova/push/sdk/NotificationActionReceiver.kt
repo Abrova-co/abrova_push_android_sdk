@@ -259,6 +259,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 // Fire the in-process callback so foreground apps don't
                 // have to wait for createLaunchIntent below.
                 val callback = AbrovaPushService.callback
+                // Nobody to tell yet: kept for getInitialAction(). A press the app was told about is not kept.
+                if (callback == null && !actionId.isNullOrBlank() && !messageJson.isNullOrBlank()) {
+                    NotificationHelper.storeInitialAction(context, actionId, messageJson)
+                }
                 if (callback != null && !actionId.isNullOrBlank() && !messageJson.isNullOrBlank()) {
                     try {
                         val map = com.google.gson.Gson().fromJson(
